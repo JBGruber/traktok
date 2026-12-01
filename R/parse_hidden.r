@@ -151,8 +151,13 @@ parse_item <- function(
       )
     )
 
+    play_url <- spluck(video_data, "video", "playAddr")
     if (is.na(out$download_url) || out$download_url == "") {
-      out$download_url <- spluck(video_data, "video", "playAddr")
+      out$download_url <- play_url
+    } else if (!is.na(play_url) && play_url != "" && play_url != out$download_url) {
+      # for some (mostly older) videos, downloadAddr points to a legacy
+      # watermark endpoint that returns 403, so save_video falls back on this
+      attr(out, "fallback_url") <- play_url
     }
 
     if (is.na(out$download_url) || out$download_url == "") {

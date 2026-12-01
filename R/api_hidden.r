@@ -140,7 +140,9 @@ tt_videos_hidden <- function(
           )
 
           f_size <- file.size(f_name)
-          if (isTRUE(f_size > 1000)) {
+          if (methods::is(f_name, "try-error")) {
+            cli::cli_warn("Video {video_id} could not be downloaded.")
+          } else if (isTRUE(f_size > 1000)) {
             done_msg <- glue::glue(
               "File size: {utils:::format.object_size(f_size, 'auto')}."
             )
@@ -182,6 +184,7 @@ tt_videos_hidden <- function(
       wait(sleep_pool, verbose)
     }
     the$skipped <- FALSE # reset skipped
+    attr(video_dat, "fallback_url") <- NULL
 
     return(video_dat)
   }))
@@ -537,34 +540,39 @@ get_video <- function(
 
 #' @noRd
 save_video <- function(video_dat, video_fn, overwrite, max_tries, cookies) {
-  video_url <- video_dat$download_url
+  # downloadAddr first, then playAddr if parse_item kept it as a fallback
+  video_urls <- c(video_dat$download_url, attr(video_dat, "fallback_url"))
   f <- structure("", class = "try-error")
-  if (!is.null(video_url)) {
+  if (!is.na(video_urls[1])) {
     if (overwrite || !file.exists(video_fn)) {
       while (methods::is(f, "try-error") && max_tries > 0) {
         the$skipped <- FALSE
-        h <- curl::handle_setopt(
-          curl::new_handle(),
-          cookie = cookies,
-          referer = "https://www.tiktok.com/"
-        )
-        f <- try(
-          curl::curl_download(
-            video_url,
-            video_fn,
-            quiet = TRUE,
-            handle = h
-          ),
-          silent = TRUE
-        )
+        for (video_url in video_urls) {
+          h <- curl::handle_setopt(
+            curl::new_handle(),
+            cookie = cookies,
+            referer = "https://www.tiktok.com/"
+          )
+          f <- try(
+            curl::curl_download(
+              video_url,
+              video_fn,
+              quiet = TRUE,
+              handle = h
+            ),
+            silent = TRUE
+          )
+          if (!methods::is(f, "try-error")) break
+        }
 
-        if (methods::is(f, "try-error")) {
+        max_tries <- max_tries - 1
+        if (methods::is(f, "try-error") && max_tries > 0) {
           cli::cli_alert_warning(
             "Download failed, retrying after 10 seconds. {max_tries} left."
           )
-          # if this fails, the download link has likely expired, so better get a
-          # new one
-          video_url <- get_video(
+          # if this fails, the download links have likely expired, so better
+          # get new ones
+          new_dat <- get_video(
             url = video_dat$video_url,
             video_id = video_dat$video_id,
             overwrite = TRUE,
@@ -572,11 +580,10 @@ save_video <- function(video_dat, video_fn, overwrite, max_tries, cookies) {
             max_tries = 1,
             cookies = NULL,
             verbose = FALSE
-          )$download_url
+          )
+          video_urls <- c(new_dat$download_url, attr(new_dat, "fallback_url"))
           Sys.sleep(10)
         }
-
-        max_tries <- max_tries - 1
       }
     } else if (file.exists(video_fn)) {
       f <- video_fn
