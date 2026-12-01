@@ -1,5 +1,6 @@
 # traktok (development version)
 
+* new `tt_comments_hidden()` collects comments (and replies) of videos from the endpoints the TikTok website uses, so no Research API access is needed.
 * new `tt_slideshow_hidden()` collects metadata, images and music of slideshows (photo posts), for which TikTok does not include data in the page source. It opens each post in a headless browser (needs the `chromote` package) and captures the post data the site requests itself (#23).
 * `tt_videos_hidden()` (and `tt_videos()`) now recognise slideshows among the URLs and gained the argument `slideshows`: after all other posts are collected, it asks whether to collect the slideshows with `tt_slideshow_hidden()` (`"ask"`, the default in interactive sessions), does so directly (`TRUE`) or leaves their rows empty with a warning (`FALSE`). Slideshow rows are marked with `is_slides = TRUE` either way.
 * `tt_videos_hidden()` (and `tt_videos()`) now also return the `video_is_ad` column, which `tt_search_hidden()` already had.

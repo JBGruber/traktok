@@ -7,14 +7,11 @@
 tt_comments_hidden(
   video_urls,
   max_pages = 1L,
-  replies = FALSE,
+  replies = TRUE,
   sleep_pool = 1:5,
   max_tries = 5L,
-  solve_captchas = FALSE,
-  timeout = 30L,
   cookiefile = NULL,
-  verbose = interactive(),
-  headless = TRUE
+  verbose = interactive()
 )
 }
 \arguments{
@@ -30,20 +27,14 @@ This needs at least one extra request for every comment that has replies.}
 \item{sleep_pool}{a vector of numbers from which a waiting period is randomly
 drawn.}
 
-\item{max_tries}{how often to retry when TikTok refuses a request (it then
-answers with an empty response).}
-
-\item{solve_captchas}{open browser to solve appearing captchas manually.}
-
-\item{timeout}{maximum time (in seconds) to wait for a post to load.}
+\item{max_tries}{how often to retry if a request fails or TikTok refuses it
+(it then answers with an empty response).}
 
 \item{cookiefile}{path to your cookiefile. Usually not needed after running
 \link{auth_hidden} once. See \code{vignette("unofficial-api", package =
 "traktok")} for more information on authentication.}
 
 \item{verbose}{should the function print status updates to the screen?}
-
-\item{headless}{should the browser window stay hidden?}
 }
 \value{
 a data.frame of comments.
@@ -52,12 +43,15 @@ a data.frame of comments.
 \ifelse{html}{\figure{api-unofficial.svg}{options: alt='[Works on:
   Unofficial API]'}}{\strong{[Works on: Unofficial API]}}
 
-Opens TikTok in a (headless) browser and requests the comments from within
-the page, so the site's own scripts sign the requests as TikTok expects.
-One browser session is used for all videos. Needs the \code{chromote}
-package (and a Chrome or Chromium browser) installed.
+Get comments (and replies to them) of videos from the endpoints the TikTok
+website uses.
 }
 \details{
+TikTok does not send all comments it counts: the total shown on a
+video is usually considerably higher than what can be collected, even with
+\code{max_pages = Inf} and \code{replies = TRUE}. Without cookies (see
+\link{auth_hidden}), TikTok stops sending comments even earlier.
+
 The columns \code{id}, \code{video_id}, \code{text},
 \code{like_count}, \code{reply_count}, \code{parent_comment_id} and
 \code{create_time} follow \link{tt_comments_api}: \code{parent_comment_id}
@@ -73,7 +67,7 @@ get the unparsed comments collected so far with \link{last_comments}.
 tt_comments_hidden(
   "https://www.tiktok.com/@tiktok/video/7106594312292453675"
 )
-# all comments and their replies
-tt_comments_hidden("7106594312292453675", max_pages = Inf, replies = TRUE)
+# all comments, without replies
+tt_comments_hidden("7106594312292453675", max_pages = Inf, replies = FALSE)
 }
 }
