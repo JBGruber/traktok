@@ -495,6 +495,256 @@ add_slideshows <- function(
 }
 
 
+#' Get comments of videos from the hidden API
+#'
+#' @description \ifelse{html}{\figure{api-unofficial.svg}{options: alt='[Works on:
+#'   Unofficial API]'}}{\strong{[Works on: Unofficial API]}}
+#'
+#'   Opens TikTok in a (headless) browser and requests the comments from within
+#'   the page, so the site's own scripts sign the requests as TikTok expects.
+#'   One browser session is used for all videos. Needs the \code{chromote}
+#'   package (and a Chrome or Chromium browser) installed.
+#'
+#' @param video_urls vector of URLs or IDs to TikTok videos (or slideshows).
+#' @param max_pages maximum number of pages to get per video (and per comment
+#'   when \code{replies = TRUE}). A page holds up to 20 comments, often fewer
+#'   because TikTok filters some out. Use \code{Inf} to get everything.
+#' @param replies logical. Should replies to comments be collected as well?
+#'   This needs at least one extra request for every comment that has replies.
+#' @param max_tries how often to retry when TikTok refuses a request (it then
+#'   answers with an empty response).
+#' @inheritParams tt_slideshow_hidden
+#'
+#' @details The columns \code{id}, \code{video_id}, \code{text},
+#'   \code{like_count}, \code{reply_count}, \code{parent_comment_id} and
+#'   \code{create_time} follow \link{tt_comments_api}: \code{parent_comment_id}
+#'   is the video ID for comments and the ID of the comment replied to for
+#'   replies. IDs are returned as character, though, as they are too long to be
+#'   stored as numbers without losing precision.
+#'
+#' @details If the function fails after already getting some comments, you can
+#'   get the unparsed comments collected so far with \link{last_comments}.
+#'
+#' @return a data.frame of comments.
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' tt_comments_hidden(
+#'   "https://www.tiktok.com/@tiktok/video/7106594312292453675"
+#' )
+#' # all comments and their replies
+#' tt_comments_hidden("7106594312292453675", max_pages = Inf, replies = TRUE)
+#' }
+tt_comments_hidden <- function(
+  video_urls,
+  max_pages = 1L,
+  replies = TRUE,
+  sleep_pool = 1:5,
+  max_tries = 5L,
+  solve_captchas = FALSE,
+  timeout = 30L,
+  cookiefile = NULL,
+  verbose = interactive(),
+  headless = TRUE
+) {
+  check_live_setup(needs_auth = FALSE)
+  video_urls <- unique(video_urls)
+  n_urls <- length(video_urls)
+  if (!is.null(cookiefile)) {
+    cookiemonster::add_cookies(cookiefile)
+  }
+  auth_check(research = FALSE, hidden = TRUE, silent = TRUE, fail = TRUE)
+
+  if (verbose) {
+    cli::cli_progress_step("Opening TikTok in a (headless) browser")
+  }
+  sess <- live_session(cookies = live_cookies())
+  on.exit(try(sess$session$close(), silent = TRUE), add = TRUE)
+  if (!headless) {
+    sess$view()
+  }
+  # any page works: the site signs all requests made from it
+  loaded <- sess$session$Page$loadEventFired(wait_ = FALSE, timeout_ = timeout)
+  sess$session$Page$navigate("https://www.tiktok.com/explore", wait_ = FALSE)
+  try(sess$session$wait_for(loaded), silent = TRUE)
+  # reset captcha warning and cache
+  the$captcha <- NULL
+  the$comments <- list()
+  solve_captcha(sess, solve = solve_captchas)
+  if (verbose) {
+    cli::cli_progress_done()
+  }
+
+  get_pages <- function(endpoint, query) {
+    get_comment_pages(
+      sess = sess,
+      endpoint = endpoint,
+      query = query,
+      max_pages = max_pages,
+      max_tries = max_tries,
+      sleep_pool = sleep_pool,
+      solve_captchas = solve_captchas,
+      timeout = timeout,
+      verbose = verbose
+    )
+  }
+
+  out <- purrr::map(seq_along(video_urls), function(i) {
+    video_id <- resolve_video_id(video_urls[i])
+    if (is.na(video_id)) {
+      cli::cli_warn("Could not find a video ID in {.val {video_urls[i]}}.")
+      return(NULL)
+    }
+    n_comments <- 0L
+    if (verbose) {
+      cli::cli_progress_step(
+        "Getting comments of video {video_id}",
+        msg_done = "Got {n_comments} comment{?s} of video {video_id} ({i}/{n_urls})."
+      )
+    }
+    comments <- get_pages("/api/comment/list/", list(aweme_id = video_id))
+    if (replies) {
+      has_replies <- vpluck(comments, "reply_comment_total", val = "double") > 0
+      reply_list <- purrr::map(comments[has_replies %in% TRUE], function(cm) {
+        wait(sleep_pool, verbose)
+        get_pages(
+          "/api/comment/list/reply/",
+          list(comment_id = cm$cid, item_id = video_id)
+        )
+      })
+      comments <- c(comments, unlist(reply_list, recursive = FALSE))
+    }
+    n_comments <- length(comments)
+    if (i != n_urls) {
+      wait(sleep_pool, verbose)
+    }
+    return(comments)
+  })
+
+  if (verbose) {
+    cli::cli_progress_step("Parsing comments")
+  }
+  parse_comments_hidden(unlist(out, recursive = FALSE))
+}
+
+
+# pages through a comment (or reply) list endpoint. Returns the unparsed comments
+#' @noRd
+get_comment_pages <- function(
+  sess,
+  endpoint,
+  query,
+  max_pages,
+  max_tries,
+  sleep_pool,
+  solve_captchas,
+  timeout,
+  verbose
+) {
+  comments <- list()
+  cursor <- 0L
+  page <- 0L
+  repeat {
+    page <- page + 1L
+    url <- httr2::request("https://www.tiktok.com") |>
+      httr2::req_url_path(endpoint) |>
+      httr2::req_url_query(
+        !!!query,
+        aid = 1988L,
+        count = 20L,
+        cursor = cursor
+      ) |>
+      purrr::pluck("url")
+    res <- NULL
+    for (try in seq_len(max_tries)) {
+      res <- live_fetch_json(sess, url, timeout)
+      if (!is.null(res)) {
+        break
+      }
+      solve_captcha(sess, solve = solve_captchas)
+      if (try < max_tries) wait(sleep_pool, verbose)
+    }
+    if (is.null(res)) {
+      cli::cli_warn(
+        "TikTok refused to send comments ({.url {url}}), returning what was collected."
+      )
+      break
+    }
+    if (!isTRUE(res$status_code == 0L)) {
+      cli::cli_warn(
+        "TikTok returned status {res$status_code} ({res$status_msg}) for {.url {url}}."
+      )
+      break
+    }
+    new <- purrr::pluck(res, "comments", .default = list())
+    comments <- c(comments, new)
+    the$comments <- c(the$comments, new)
+    if (!isTRUE(res$has_more == 1L) || page >= max_pages) {
+      break
+    }
+    cursor <- res$cursor
+    wait(sleep_pool, verbose)
+  }
+  return(comments)
+}
+
+
+# requests a URL with fetch() from within the page the live session shows, so
+# the site's scripts sign it. Returns the parsed JSON or NULL when TikTok
+# answers with an empty body (which it does when it refuses a request)
+#' @noRd
+live_fetch_json <- function(sess, url, timeout = 30L) {
+  js <- paste0(
+    "fetch(",
+    jsonlite::toJSON(url, auto_unbox = TRUE),
+    ", {credentials: 'include'}).then(r => r.text()).catch(e => '')"
+  )
+  res <- try(
+    sess$session$Runtime$evaluate(
+      js,
+      awaitPromise = TRUE,
+      returnByValue = TRUE,
+      timeout_ = timeout
+    ),
+    silent = TRUE
+  )
+  body <- purrr::pluck(res, "result", "value", .default = "")
+  if (methods::is(res, "try-error") || !nzchar(body)) {
+    return(NULL)
+  }
+  out <- try(jsonlite::fromJSON(body, simplifyVector = FALSE), silent = TRUE)
+  if (methods::is(out, "try-error")) {
+    return(NULL)
+  }
+  return(out)
+}
+
+
+# gets the video ID from a URL or ID, following short links if necessary
+#' @noRd
+resolve_video_id <- function(x) {
+  if (!grepl("\\D", x)) {
+    return(x)
+  }
+  id_regex <- "(?<=/video/|/photo/)\\d+"
+  id <- extract_regex(x, id_regex)
+  if (length(id) == 0L && grepl("^https?://", x)) {
+    # short links (e.g., vm.tiktok.com) redirect to the full URL
+    resp <- try(
+      httr2::request(x) |>
+        httr2::req_error(is_error = function(r) FALSE) |>
+        httr2::req_perform(),
+      silent = TRUE
+    )
+    if (!methods::is(resp, "try-error")) {
+      id <- extract_regex(resp$url, id_regex)
+    }
+  }
+  if (length(id) == 0L) NA_character_ else id
+}
+
+
 #' @noRd
 get_video <- function(
   url,

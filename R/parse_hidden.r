@@ -360,3 +360,42 @@ parse_followers <- function(follower_data) {
   }) |>
     dplyr::bind_rows()
 }
+
+
+# parses comments (and replies) from the comment/list endpoints. Column names
+# shared with the research API follow parse_api_comments
+#' @noRd
+parse_comments_hidden <- function(comments) {
+  # replies point to the comment they belong to, comments have "0"
+  reply_id <- vpluck(comments, "reply_id")
+  reply_to <- vpluck(comments, "reply_to_reply_id")
+  video_id <- vpluck(comments, "aweme_id")
+  out <- tibble::tibble(
+    id = vpluck(comments, "cid"),
+    video_id = video_id,
+    text = vpluck(comments, "text"),
+    like_count = vpluck(comments, "digg_count", val = "double"),
+    reply_count = vpluck(comments, "reply_comment_total", val = "double"),
+    parent_comment_id = dplyr::if_else(
+      reply_id %in% c("0", NA),
+      video_id,
+      reply_id
+    ),
+    create_time = vpluck(comments, "create_time", val = "double"),
+    is_reply = !reply_id %in% c("0", NA),
+    reply_to_reply_id = dplyr::if_else(
+      reply_to %in% "0",
+      NA_character_,
+      reply_to
+    ),
+    comment_language = vpluck(comments, "comment_language"),
+    liked_by_creator = vpluck(comments, "is_author_digged", val = "logical"),
+    pinned_by_creator = vpluck(comments, "author_pin", val = "logical"),
+    author_id = vpluck(comments, "user", "uid"),
+    author_secuid = vpluck(comments, "user", "sec_uid"),
+    author_username = vpluck(comments, "user", "unique_id"),
+    author_nickname = vpluck(comments, "user", "nickname")
+  )
+  class(out) <- c("tt_results", class(out))
+  return(out)
+}
