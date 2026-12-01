@@ -918,9 +918,7 @@ tt_user_info_api <- function(
 #'
 #' @examples
 #' \dontrun{
-#' tt_comments("https://www.tiktok.com/@tiktok/video/7106594312292453675")
-#' # OR
-#' tt_comments("7106594312292453675")
+#' tt_comments_api("https://www.tiktok.com/@tiktok/video/7106594312292453675")
 #' # OR
 #' tt_comments_api("7106594312292453675")
 #' }
