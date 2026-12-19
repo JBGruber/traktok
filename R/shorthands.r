@@ -89,9 +89,38 @@ tt_get_reposted <- tt_user_reposted_api
 tt_get_pinned <- tt_user_pinned_videos_api
 
 
-#' @rdname tt_comments_api
+#' Retrieve video comments
+#'
+#' @description \ifelse{html}{\figure{api-both.svg}{options:
+#'   alt='[Works on: Both]'}}{\strong{[Works on: Both]}}
+#'
+#'   Get comments of a video using either the Research API (if an
+#'   authentication token is present, see \link{auth_research}) or otherwise the
+#'   unofficial hidden API. See \link{tt_comments_api} or
+#'   \link{tt_comments_hidden} respectively for information about these
+#'   functions.
+#'
+#' @param video_id The id or URL of a video (\link{tt_comments_hidden} also
+#'   takes several).
+#' @param ... Additional arguments to be passed to \link{tt_comments_api} or
+#'   \link{tt_comments_hidden}.
+#'
+#' @return A data.frame of parsed comments.
+#' @examples
+#' \dontrun{
+#' tt_comments("https://www.tiktok.com/@tiktok/video/7106594312292453675")
+#' # OR
+#' tt_comments("7106594312292453675")
+#' }
 #' @export
-tt_comments <- tt_comments_api
+tt_comments <- function(video_id, ...) {
+  auth <- auth_check(silent = TRUE)
+  if (isTRUE(auth["research"])) {
+    tt_comments_api(video_id, ...)
+  } else {
+    tt_comments_hidden(video_id, ...)
+  }
+}
 
 
 #' Get followers and following of users

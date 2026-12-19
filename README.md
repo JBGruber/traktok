@@ -18,14 +18,13 @@ status](https://www.r-pkg.org/badges/version/traktok)](https://CRAN.R-project.or
 
 ## Feature overview
 
-| Description | Shorthand | Research API | Hidden API |
+| Description | Shorthand | Research API | ‘Hidden’ API |
 |:---|:---|:---|:---|
 | search videos | [tt_search](https://jbgruber.github.io/traktok/reference/tt_search.html) | [tt_search_api](https://jbgruber.github.io/traktok/reference/tt_search_api.html) | [tt_search_hidden](https://jbgruber.github.io/traktok/reference/tt_search_hidden.html) |
 | get video detail (+file) | [tt_videos](https://jbgruber.github.io/traktok/reference/tt_videos.html) | \- | [tt_videos_hidden](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.html) |
-| get slideshow detail (+files) | \- | \- | [tt_slideshow_hidden](https://jbgruber.github.io/traktok/reference/tt_slideshow_hidden.html) |
 | get user videos | [tt_user_videos](https://jbgruber.github.io/traktok/reference/tt_user_videos.html) | [tt_user_videos_api](https://jbgruber.github.io/traktok/reference/tt_user_videos_api.html) | [tt_user_videos_hidden](https://jbgruber.github.io/traktok/reference/tt_user_videos_hidden.html) |
 | get user info | [tt_user_info](https://jbgruber.github.io/traktok/reference/tt_user_info.html) | [tt_user_info_api](https://jbgruber.github.io/traktok/reference/tt_user_info_api.html) | [tt_user_info_hidden](https://jbgruber.github.io/traktok/reference/tt_user_info_hidden.html) |
-| get comments under a video | [tt_comments](https://jbgruber.github.io/traktok/reference/tt_comments.html) | [tt_comments_api](https://jbgruber.github.io/traktok/reference/tt_comments_api.html) | \- |
+| get comments under a video | [tt_comments](https://jbgruber.github.io/traktok/reference/tt_comments.html) | [tt_comments_api](https://jbgruber.github.io/traktok/reference/tt_comments_api.html) | [tt_comments_hidden](https://jbgruber.github.io/traktok/reference/tt_comments_hidden.html) |
 | get who follows a user | [tt_get_follower](https://jbgruber.github.io/traktok/reference/tt_get_follower.html) | [tt_user_follower_api](https://jbgruber.github.io/traktok/reference/tt_user_follower_api.html) | [tt_get_follower_hidden](https://jbgruber.github.io/traktok/reference/tt_get_follower_hidden.html) |
 | get who a user is following | [tt_get_following](https://jbgruber.github.io/traktok/reference/tt_get_following.html) | [tt_user_following_api](https://jbgruber.github.io/traktok/reference/tt_user_following_api.html) | [tt_get_following_hidden](https://jbgruber.github.io/traktok/reference/tt_get_following_hidden.html) |
 | get videos a user liked | [tt_get_liked](https://jbgruber.github.io/traktok/reference/tt_get_liked.html) | [tt_user_liked_videos_api](https://jbgruber.github.io/traktok/reference/tt_user_liked_videos_api.html) | \- |
@@ -34,6 +33,7 @@ status](https://www.r-pkg.org/badges/version/traktok)](https://CRAN.R-project.or
 | get videos in a playlist | [tt_playlist](https://jbgruber.github.io/traktok/reference/tt_playlist.html) | [tt_playlist_api](https://jbgruber.github.io/traktok/reference/tt_playlist_api.html) | \- |
 | build query objects | [query](https://jbgruber.github.io/traktok/reference/query.html) | ([query_and](https://jbgruber.github.io/traktok/reference/query_and.html), [query_or](https://jbgruber.github.io/traktok/reference/query_or.html), [query_not](https://jbgruber.github.io/traktok/reference/query_not.html)) | \- |
 | get raw post data | \- | \- | [tt_request_hidden](https://jbgruber.github.io/traktok/reference/tt_request_hidden.html) |
+| get slideshow posts (+images) | \- | \- | [tt_slideshow_hidden](https://jbgruber.github.io/traktok/reference/tt_slideshow_hidden.html) |
 | retrieve last query/results | [last_query](https://jbgruber.github.io/traktok/reference/last_query.html), [last_comments](https://jbgruber.github.io/traktok/reference/last_comments.html) | \- | \- |
 | authenticate a session | \- | [auth_research](https://jbgruber.github.io/traktok/reference/auth_research.html) | [auth_hidden](https://jbgruber.github.io/traktok/reference/auth_hidden.html) |
 

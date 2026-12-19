@@ -140,7 +140,9 @@ tt_videos_hidden <- function(
           )
 
           f_size <- file.size(f_name)
-          if (isTRUE(f_size > 1000)) {
+          if (methods::is(f_name, "try-error")) {
+            cli::cli_warn("Video {video_id} could not be downloaded.")
+          } else if (isTRUE(f_size > 1000)) {
             done_msg <- glue::glue(
               "File size: {utils:::format.object_size(f_size, 'auto')}."
             )
@@ -182,6 +184,7 @@ tt_videos_hidden <- function(
       wait(sleep_pool, verbose)
     }
     the$skipped <- FALSE # reset skipped
+    attr(video_dat, "fallback_url") <- NULL
 
     return(video_dat)
   }))
@@ -492,6 +495,213 @@ add_slideshows <- function(
 }
 
 
+#' Get comments of videos from the hidden API
+#'
+#' @description \ifelse{html}{\figure{api-unofficial.svg}{options: alt='[Works on:
+#'   Unofficial API]'}}{\strong{[Works on: Unofficial API]}}
+#'
+#'   Get comments (and replies to them) of videos from the endpoints the TikTok
+#'   website uses.
+#'
+#' @param video_urls vector of URLs or IDs to TikTok videos (or slideshows).
+#' @param max_pages maximum number of pages to get per video (and per comment
+#'   when \code{replies = TRUE}). A page holds up to 20 comments, often fewer
+#'   because TikTok filters some out. Use \code{Inf} to get everything.
+#' @param replies logical. Should replies to comments be collected as well?
+#'   This needs at least one extra request for every comment that has replies.
+#' @param max_tries how often to retry if a request fails or TikTok refuses it
+#'   (it then answers with an empty response).
+#' @inheritParams tt_videos_hidden
+#'
+#' @details TikTok does not send all comments it counts: the total shown on a
+#'   video is usually considerably higher than what can be collected, even with
+#'   \code{max_pages = Inf} and \code{replies = TRUE}. Without cookies (see
+#'   \link{auth_hidden}), TikTok stops sending comments even earlier.
+#'
+#' @details The columns \code{id}, \code{video_id}, \code{text},
+#'   \code{like_count}, \code{reply_count}, \code{parent_comment_id} and
+#'   \code{create_time} follow \link{tt_comments_api}: \code{parent_comment_id}
+#'   is the video ID for comments and the ID of the comment replied to for
+#'   replies. IDs are returned as character, though, as they are too long to be
+#'   stored as numbers without losing precision.
+#'
+#' @details If the function fails after already getting some comments, you can
+#'   get the unparsed comments collected so far with \link{last_comments}.
+#'
+#' @return a data.frame of comments.
+#' @export
+#'
+#' @examples
+#' \dontrun{
+#' tt_comments_hidden(
+#'   "https://www.tiktok.com/@tiktok/video/7106594312292453675"
+#' )
+#' # all comments, without replies
+#' tt_comments_hidden("7106594312292453675", max_pages = Inf, replies = FALSE)
+#' }
+tt_comments_hidden <- function(
+  video_urls,
+  max_pages = 1L,
+  replies = TRUE,
+  sleep_pool = 1:5,
+  max_tries = 5L,
+  cookiefile = NULL,
+  verbose = interactive()
+) {
+  video_urls <- unique(video_urls)
+  n_urls <- length(video_urls)
+  if (!is.null(cookiefile)) {
+    cookiemonster::add_cookies(cookiefile)
+  }
+  auth_check(research = FALSE, hidden = TRUE, silent = TRUE, fail = TRUE)
+  cookies <- cookiemonster::get_cookies("^(www.)*tiktok.com", as = "string")
+  if (nchar(cookies) <= 1L) {
+    cli::cli_alert_danger(
+      "No TikTok cookies found. TikTok will stop sending comments early. See {.help auth_check}."
+    )
+  }
+  # reset cache
+  the$comments <- list()
+
+  get_pages <- function(endpoint, query) {
+    get_comment_pages(
+      endpoint = endpoint,
+      query = query,
+      cookies = cookies,
+      max_pages = max_pages,
+      max_tries = max_tries,
+      sleep_pool = sleep_pool,
+      verbose = verbose
+    )
+  }
+
+  out <- purrr::map(seq_along(video_urls), function(i) {
+    video_id <- resolve_video_id(video_urls[i])
+    if (is.na(video_id)) {
+      cli::cli_warn("Could not find a video ID in {.val {video_urls[i]}}.")
+      return(NULL)
+    }
+    n_comments <- 0L
+    if (verbose) {
+      cli::cli_progress_step(
+        "Getting comments of video {video_id}",
+        msg_done = "Got {n_comments} comment{?s} of video {video_id} ({i}/{n_urls})."
+      )
+    }
+    comments <- get_pages("/api/comment/list/", list(aweme_id = video_id))
+    if (replies) {
+      has_replies <- vpluck(comments, "reply_comment_total", val = "double") > 0
+      reply_list <- purrr::map(comments[has_replies %in% TRUE], function(cm) {
+        wait(sleep_pool, verbose)
+        get_pages(
+          "/api/comment/list/reply/",
+          list(comment_id = cm$cid, item_id = video_id)
+        )
+      })
+      comments <- c(comments, unlist(reply_list, recursive = FALSE))
+    }
+    # pages overlap sometimes
+    comments <- comments[!duplicated(vpluck(comments, "cid"))]
+    n_comments <- length(comments)
+    if (i != n_urls) {
+      wait(sleep_pool, verbose)
+    }
+    return(comments)
+  })
+
+  if (verbose) {
+    cli::cli_progress_step("Parsing comments")
+  }
+  parse_comments_hidden(unlist(out, recursive = FALSE))
+}
+
+
+# pages through a comment (or reply) list endpoint. Returns the unparsed comments
+#' @noRd
+get_comment_pages <- function(
+  endpoint,
+  query,
+  cookies,
+  max_pages,
+  max_tries,
+  sleep_pool,
+  verbose
+) {
+  comments <- list()
+  cursor <- 0L
+  page <- 0L
+  repeat {
+    page <- page + 1L
+    req <- httr2::request("https://www.tiktok.com") |>
+      httr2::req_url_path(endpoint) |>
+      # requests without aid fail
+      httr2::req_url_query(!!!query, aid = 1988L, count = 20L, cursor = cursor) |>
+      httr2::req_options(cookie = cookies) |>
+      httr2::req_retry(
+        max_tries = max_tries,
+        retry_on_failure = TRUE,
+        # TikTok answers with an empty body when it refuses a request
+        is_transient = function(resp) {
+          httr2::resp_status(resp) %in% c(429L, 503L) ||
+            !httr2::resp_has_body(resp)
+        }
+      ) |>
+      httr2::req_timeout(seconds = 60L) |>
+      httr2::req_error(is_error = function(resp) FALSE)
+    resp <- try(httr2::req_perform(req), silent = TRUE)
+    res <- NULL
+    if (!methods::is(resp, "try-error") && httr2::resp_has_body(resp)) {
+      res <- try(httr2::resp_body_json(resp), silent = TRUE)
+    }
+    if (is.null(res) || methods::is(res, "try-error")) {
+      cli::cli_warn(
+        "TikTok refused to send comments ({.url {req$url}}), returning what was collected."
+      )
+      break
+    }
+    if (!isTRUE(res$status_code == 0L)) {
+      cli::cli_warn(
+        "TikTok returned status {res$status_code} ({res$status_msg}) for {.url {req$url}}."
+      )
+      break
+    }
+    new <- purrr::pluck(res, "comments", .default = list())
+    comments <- c(comments, new)
+    the$comments <- c(the$comments, new)
+    if (!isTRUE(res$has_more == 1L) || page >= max_pages) {
+      break
+    }
+    cursor <- res$cursor
+    wait(sleep_pool, verbose)
+  }
+  return(comments)
+}
+
+
+# gets the video ID from a URL or ID, following short links if necessary
+#' @noRd
+resolve_video_id <- function(x) {
+  if (!grepl("\\D", x)) {
+    return(x)
+  }
+  id_regex <- "(?<=/video/|/photo/)\\d+"
+  id <- extract_regex(x, id_regex)
+  if (length(id) == 0L && grepl("^https?://", x)) {
+    # short links (e.g., vm.tiktok.com) redirect to the full URL
+    resp <- try(
+      httr2::request(x) |>
+        httr2::req_error(is_error = function(r) FALSE) |>
+        httr2::req_perform(),
+      silent = TRUE
+    )
+    if (!methods::is(resp, "try-error")) {
+      id <- extract_regex(resp$url, id_regex)
+    }
+  }
+  if (length(id) == 0L) NA_character_ else id
+}
+
+
 #' @noRd
 get_video <- function(
   url,
@@ -537,34 +747,39 @@ get_video <- function(
 
 #' @noRd
 save_video <- function(video_dat, video_fn, overwrite, max_tries, cookies) {
-  video_url <- video_dat$download_url
+  # downloadAddr first, then playAddr if parse_item kept it as a fallback
+  video_urls <- c(video_dat$download_url, attr(video_dat, "fallback_url"))
   f <- structure("", class = "try-error")
-  if (!is.null(video_url)) {
+  if (!is.na(video_urls[1])) {
     if (overwrite || !file.exists(video_fn)) {
       while (methods::is(f, "try-error") && max_tries > 0) {
         the$skipped <- FALSE
-        h <- curl::handle_setopt(
-          curl::new_handle(),
-          cookie = cookies,
-          referer = "https://www.tiktok.com/"
-        )
-        f <- try(
-          curl::curl_download(
-            video_url,
-            video_fn,
-            quiet = TRUE,
-            handle = h
-          ),
-          silent = TRUE
-        )
+        for (video_url in video_urls) {
+          h <- curl::handle_setopt(
+            curl::new_handle(),
+            cookie = cookies,
+            referer = "https://www.tiktok.com/"
+          )
+          f <- try(
+            curl::curl_download(
+              video_url,
+              video_fn,
+              quiet = TRUE,
+              handle = h
+            ),
+            silent = TRUE
+          )
+          if (!methods::is(f, "try-error")) break
+        }
 
-        if (methods::is(f, "try-error")) {
+        max_tries <- max_tries - 1
+        if (methods::is(f, "try-error") && max_tries > 0) {
           cli::cli_alert_warning(
             "Download failed, retrying after 10 seconds. {max_tries} left."
           )
-          # if this fails, the download link has likely expired, so better get a
-          # new one
-          video_url <- get_video(
+          # if this fails, the download links have likely expired, so better
+          # get new ones
+          new_dat <- get_video(
             url = video_dat$video_url,
             video_id = video_dat$video_id,
             overwrite = TRUE,
@@ -572,11 +787,10 @@ save_video <- function(video_dat, video_fn, overwrite, max_tries, cookies) {
             max_tries = 1,
             cookies = NULL,
             verbose = FALSE
-          )$download_url
+          )
+          video_urls <- c(new_dat$download_url, attr(new_dat, "fallback_url"))
           Sys.sleep(10)
         }
-
-        max_tries <- max_tries - 1
       }
     } else if (file.exists(video_fn)) {
       f <- video_fn
