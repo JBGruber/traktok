@@ -20,9 +20,12 @@
   [`query_or()`](https://jbgruber.github.io/traktok/reference/query.md)
   [`query_not()`](https://jbgruber.github.io/traktok/reference/query.md)
   : Create a traktok query
-- [`tt_comments_api()`](https://jbgruber.github.io/traktok/reference/tt_comments_api.md)
-  [`tt_comments()`](https://jbgruber.github.io/traktok/reference/tt_comments_api.md)
+- [`tt_comments()`](https://jbgruber.github.io/traktok/reference/tt_comments.md)
   : Retrieve video comments
+- [`tt_comments_api()`](https://jbgruber.github.io/traktok/reference/tt_comments_api.md)
+  : Retrieve video comments
+- [`tt_comments_hidden()`](https://jbgruber.github.io/traktok/reference/tt_comments_hidden.md)
+  : Get comments of videos from the hidden API
 - [`tt_get_follower()`](https://jbgruber.github.io/traktok/reference/tt_get_follower.md)
   [`tt_get_following()`](https://jbgruber.github.io/traktok/reference/tt_get_follower.md)
   : Get followers and following of users

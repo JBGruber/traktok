@@ -14,16 +14,6 @@ tt_comments_api(
   verbose = interactive(),
   token = NULL
 )
-
-tt_comments(
-  video_id,
-  fields = "all",
-  start_cursor = 0L,
-  max_pages = 1L,
-  cache = TRUE,
-  verbose = interactive(),
-  token = NULL
-)
 ```
 
 ## Arguments
@@ -71,9 +61,7 @@ A data.frame of parsed comments.
 
 ``` r
 if (FALSE) { # \dontrun{
-tt_comments("https://www.tiktok.com/@tiktok/video/7106594312292453675")
-# OR
-tt_comments("7106594312292453675")
+tt_comments_api("https://www.tiktok.com/@tiktok/video/7106594312292453675")
 # OR
 tt_comments_api("7106594312292453675")
 } # }

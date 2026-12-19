@@ -3,6 +3,16 @@
 ## traktok (development version)
 
 - new
+  [`tt_comments_hidden()`](https://jbgruber.github.io/traktok/reference/tt_comments_hidden.md)
+  collects comments (and replies) of videos from the endpoints the
+  TikTok website uses, so no Research API access is needed.
+- [`tt_comments()`](https://jbgruber.github.io/traktok/reference/tt_comments.md)
+  now uses
+  [`tt_comments_hidden()`](https://jbgruber.github.io/traktok/reference/tt_comments_hidden.md)
+  when no Research API token is present, like the other shorthand
+  functions (previously it was an alias of
+  [`tt_comments_api()`](https://jbgruber.github.io/traktok/reference/tt_comments_api.md)).
+- new
   [`tt_slideshow_hidden()`](https://jbgruber.github.io/traktok/reference/tt_slideshow_hidden.md)
   collects metadata, images and music of slideshows (photo posts), for
   which TikTok does not include data in the page source. It opens each
