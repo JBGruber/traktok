@@ -1380,15 +1380,27 @@ tt_user_videos_hidden <- function(
   # reset captcha warning
   the$captcha <- NULL
   sess <- rvest::read_html_live(username)
+  solve_captcha(sess, solve = solve_captchas)
+  # number of videos TikTok reports for the account, to compare with how many
+  # can actually be found by scrolling
+  video_count <- extract_video_count_sess(sess)
+  urls <- extract_urls_sess(sess)
+  found <- function() {
+    if (is.na(video_count)) {
+      paste(length(urls), "videos found")
+    } else {
+      paste0(length(urls), "/", video_count, " videos found")
+    }
+  }
+  status <- found()
   last_y <- -1
   #scroll as far as possible
   max_time <- scroll2timestamp(scroll)
   if (verbose) {
     cli::cli_progress_bar(
-      format = "{cli::pb_spin} Scrolling down ({last_y} px scrolled)"
+      format = "{cli::pb_spin} Scrolling down ({status})"
     )
   }
-  solve_captcha(sess, solve = solve_captchas)
   while (
     sess$get_scroll_position()$y > last_y &&
       Sys.time() < max_time
@@ -1396,18 +1408,47 @@ tt_user_videos_hidden <- function(
     last_y <- sess$get_scroll_position()$y
     sess$scroll_to(top = 10^5)
     solve_captcha(sess, solve = solve_captchas)
+    # accumulate, in case the page drops videos that scrolled out of view
+    urls <- union(urls, extract_urls_sess(sess))
+    status <- found()
     if (verbose) {
       cli::cli_progress_update()
     }
     Sys.sleep(timeout * stats::runif(1, 1, 3))
   }
+  timed_out <- Sys.time() >= max_time
   if (verbose) {
     cli::cli_progress_step("Collecting discovered URLs")
   }
-  urls <- extract_urls_sess(sess)
+  urls <- union(urls, extract_urls_sess(sess))
   if (verbose) {
     cli::cli_progress_done()
-    cli::cli_alert_success("{length(urls)} URLs discovered")
+    if (is.na(video_count)) {
+      cli::cli_alert_success("{length(urls)} URLs discovered")
+    } else {
+      cli::cli_alert_success(
+        "{length(urls)} of {video_count} videos discovered"
+      )
+    }
+    missing <- video_count - length(urls)
+    if (isTRUE(missing > 0)) {
+      cli::cli_alert_warning(
+        "TikTok reports {video_count} videos for this account, but {missing} could not be found on the profile page."
+      )
+      if (isTRUE(the$captcha)) {
+        cli::cli_alert_info(
+          "A captcha blocked scrolling; set {.arg solve_captchas} to {.code TRUE} to solve it in the browser."
+        )
+      } else if (timed_out) {
+        cli::cli_alert_info(
+          "Scrolling stopped after the time set in {.arg scroll}; a longer time might find more."
+        )
+      } else {
+        cli::cli_alert_info(
+          "TikTok's count is often higher than what the profile shows, and it hides age-restricted videos from users whose age is not verified."
+        )
+      }
+    }
   }
   if (return_urls) {
     return(urls)

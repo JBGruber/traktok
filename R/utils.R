@@ -181,6 +181,28 @@ extract_urls_sess <- function(sess) {
 }
 
 
+# number of videos TikTok reports for the account opened in a session (NA if
+# the page holds no user data)
+#' @noRd
+extract_video_count_sess <- function(sess) {
+  json <- rvest::html_element(sess, "#__UNIVERSAL_DATA_FOR_REHYDRATION__") |>
+    rvest::html_text()
+  if (is.na(json)) {
+    return(NA_integer_)
+  }
+  user_data <- tryCatch(jsonlite::fromJSON(json), error = function(e) list())
+  count <- spluck(
+    user_data,
+    "__DEFAULT_SCOPE__",
+    "webapp.user-detail",
+    "userInfo",
+    "stats",
+    "videoCount"
+  )
+  suppressWarnings(as.integer(count[1]))
+}
+
+
 # converts a scroll time to a timestamp now + scroll time
 #' @noRd
 scroll2timestamp <- function(scroll) {
