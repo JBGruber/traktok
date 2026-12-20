@@ -109,6 +109,13 @@ spluck <- function(.x, ...) {
   purrr::pluck(.x, ..., .default = NA)
 }
 
+# safe pluck of a text field: NA_character_ if missing, so that rows with and
+# without the field can be combined
+#' @noRd
+spluck_chr <- function(.x, ...) {
+  as.character(spluck(.x, ...))
+}
+
 
 # makes sure list can be turned into tibble
 #' @noRd
@@ -178,6 +185,21 @@ extract_urls_sess <- function(sess) {
     rvest::html_attr("href") |>
     unique() |>
     grep(pattern = "/video/|/photo/", x = _, value = TRUE)
+}
+
+
+# waits until a session shows posts or a captcha: TikTok renders both a few
+# seconds after the page has loaded, so checking right away finds neither
+#' @noRd
+wait_for_posts <- function(sess, timeout) {
+  deadline <- Sys.time() + timeout
+  while (Sys.time() < deadline) {
+    if (captcha_shown(sess) || length(extract_urls_sess(sess)) > 0L) {
+      return(invisible(TRUE))
+    }
+    Sys.sleep(0.5)
+  }
+  invisible(FALSE)
 }
 
 
@@ -319,6 +341,32 @@ live_session <- function(cookies = NULL) {
     userAgent = sub("HeadlessChrome", "Chrome", ua, fixed = TRUE)
   )
   return(sess)
+}
+
+
+# opens a URL in a live session (see live_session) and waits until it is loaded
+#' @noRd
+live_open <- function(url, cookies = NULL, timeout = 30) {
+  sess <- live_session(cookies = cookies)
+  loaded <- sess$session$Page$loadEventFired(wait_ = FALSE, timeout_ = timeout)
+  sess$session$Page$navigate(url, wait_ = FALSE)
+  # continue on timeout, the page might still be usable
+  try(sess$session$wait_for(loaded), silent = TRUE)
+  return(sess)
+}
+
+
+# authentication cookies for live sessions, or NULL if there are none (for
+# functions that also work without logging in)
+#' @noRd
+live_cookies_optional <- function() {
+  if (!rlang::is_installed("cookiemonster")) {
+    return(NULL)
+  }
+  auth <- suppressWarnings(
+    auth_check(research = FALSE, hidden = TRUE, silent = TRUE)
+  )
+  if (isTRUE(auth["hidden"])) live_cookies() else NULL
 }
 
 

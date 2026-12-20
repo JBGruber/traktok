@@ -150,8 +150,10 @@ test_that("slideshows argument", {
   expect_equal(nrow(res), 1L)
   expect_equal(res$author_username, "user")
 
-  # interactive "ask" (Enter/default = yes, as readline is non-blocking here)
+  # interactive "ask", answered with yes (askYesNo calls a function set as its
+  # option instead of prompting)
   rlang::local_interactive(TRUE)
+  withr::local_options(askYesNo = function(...) TRUE)
   capture.output(
     res <- add_slideshows(
       out,

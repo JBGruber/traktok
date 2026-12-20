@@ -37,7 +37,8 @@ Suggests:
     knitr,
     rmarkdown,
     spelling,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    withr
 URL: https://github.com/JBGruber/traktok, https://jbgruber.github.io/traktok/
 BugReports: https://github.com/JBGruber/traktok/issues
 Encoding: UTF-8

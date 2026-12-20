@@ -1045,17 +1045,18 @@ tt_search_hidden <- function(
   if (verbose) {
     cli::cli_progress_step("Opening {.url {search_url}} at {Sys.time()}")
   }
-  # create a session to fill it with the cookies
-  sess <- rvest::read_html_live("http://localhost")
-  sess$session$Network$setCookies(cookies = cookies)
-  sess <- rvest::read_html_live(search_url)
+  # reset captcha warning
+  the$captcha <- NULL
+  sess <- live_open(search_url, cookies = cookies)
   if (!headless) {
     sess$view()
   }
+  wait_for_posts(sess, timeout = 3 * timeout)
+  # start counting after the results are shown
   max_time <- scroll2timestamp(scroll)
-  Sys.sleep(1)
   #scroll as far as possible
   last_y <- -1
+  wait <- 0
   if (verbose) {
     cli::cli_progress_bar(
       format = "{cli::pb_spin} Scrolling down ({last_y}px scrolled; waiting {round(wait, 1)} s)",
@@ -1064,10 +1065,9 @@ tt_search_hidden <- function(
   }
 
   solve_captcha(sess, solve = solve_captchas)
-  while (
-    sess$get_scroll_position()$y > last_y &&
-      Sys.time() < max_time
-  ) {
+  n_stalled <- 0L
+  # the$captcha is only TRUE while an unsolved captcha blocks the page
+  while (!isTRUE(the$captcha)) {
     last_y <- sess$get_scroll_position()$y
     sess$scroll_to(top = 10^5)
     wait <- timeout * stats::runif(1, 1, 3)
@@ -1076,8 +1076,18 @@ tt_search_hidden <- function(
     }
     Sys.sleep(wait)
     sess$scroll_to(top = 10^5)
+    # check after waiting, as captchas appear with a delay
+    captcha <- captcha_shown(sess)
     solve_captcha(sess, solve = solve_captchas)
     the$videos <- extract_urls_sess(sess)
+    # stop at the bottom of the page: when scrolling twice in a row did not move
+    # the page (TikTok sometimes undoes the first scroll), unless a (solved)
+    # captcha stopped TikTok from loading more results
+    stalled <- !captcha && sess$get_scroll_position()$y <= last_y
+    n_stalled <- if (stalled) n_stalled + 1L else 0L
+    if (Sys.time() >= max_time || n_stalled >= 2L) {
+      break
+    }
   }
   if (verbose) {
     cli::cli_progress_step("Collecting discovered URLs")
@@ -1379,7 +1389,10 @@ tt_user_videos_hidden <- function(
   }
   # reset captcha warning
   the$captcha <- NULL
-  sess <- rvest::read_html_live(username)
+  # logged in, TikTok shows the profile without a captcha (mostly), but the
+  # function also works without
+  sess <- live_open(username, cookies = live_cookies_optional())
+  wait_for_posts(sess, timeout = 3 * timeout)
   solve_captcha(sess, solve = solve_captchas)
   # number of videos TikTok reports for the account, to compare with how many
   # can actually be found by scrolling
@@ -1393,7 +1406,6 @@ tt_user_videos_hidden <- function(
     }
   }
   status <- found()
-  last_y <- -1
   #scroll as far as possible
   max_time <- scroll2timestamp(scroll)
   if (verbose) {
@@ -1401,20 +1413,33 @@ tt_user_videos_hidden <- function(
       format = "{cli::pb_spin} Scrolling down ({status})"
     )
   }
-  while (
-    sess$get_scroll_position()$y > last_y &&
-      Sys.time() < max_time
-  ) {
+  n_stalled <- 0L
+  # the$captcha is only TRUE while an unsolved captcha blocks the page
+  while (!isTRUE(the$captcha)) {
     last_y <- sess$get_scroll_position()$y
     sess$scroll_to(top = 10^5)
-    solve_captcha(sess, solve = solve_captchas)
-    # accumulate, in case the page drops videos that scrolled out of view
-    urls <- union(urls, extract_urls_sess(sess))
-    status <- found()
     if (verbose) {
       cli::cli_progress_update()
     }
     Sys.sleep(timeout * stats::runif(1, 1, 3))
+    # check after waiting, as captchas appear with a delay
+    captcha <- captcha_shown(sess)
+    solve_captcha(sess, solve = solve_captchas)
+    # accumulate, in case the page drops videos that scrolled out of view
+    urls <- union(urls, extract_urls_sess(sess))
+    status <- found()
+    # stop at the bottom of the page: when scrolling twice in a row did not move
+    # the page (TikTok sometimes undoes the first scroll), unless a (solved)
+    # captcha stopped TikTok from loading more videos
+    stalled <- !captcha && sess$get_scroll_position()$y <= last_y
+    n_stalled <- if (stalled) n_stalled + 1L else 0L
+    if (
+      Sys.time() >= max_time ||
+        n_stalled >= 2L ||
+        isTRUE(length(urls) >= video_count)
+    ) {
+      break
+    }
   }
   timed_out <- Sys.time() >= max_time
   if (verbose) {
@@ -1464,14 +1489,7 @@ tt_user_videos_hidden <- function(
 #' solve it
 #' @noRd
 solve_captcha <- function(sess, solve) {
-  captcha_shown <- function() {
-    length(rvest::html_element(
-      sess,
-      "#captcha-verify-image,.captcha-verify-container"
-    )) >
-      0L
-  }
-  if (!captcha_shown()) {
+  if (!captcha_shown(sess)) {
     the$view <- NULL
     the$captcha <- NULL
     return(TRUE)
@@ -1487,7 +1505,7 @@ solve_captcha <- function(sess, solve) {
   if (is.null(the$view)) {
     the$view <- sess$view()
   }
-  while (captcha_shown()) {
+  while (captcha_shown(sess)) {
     Sys.sleep(1)
   }
   cli::cli_alert_success("Captcha solved, updating cookies")
@@ -1495,4 +1513,15 @@ solve_captcha <- function(sess, solve) {
   the$view <- NULL
   the$captcha <- NULL
   return(TRUE)
+}
+
+
+#' Check if a captcha is shown on screen
+#' @noRd
+captcha_shown <- function(sess) {
+  length(rvest::html_element(
+    sess,
+    "#captcha-verify-image,.captcha-verify-container"
+  )) >
+    0L
 }

@@ -115,18 +115,18 @@ parse_item <- function(
       video_url = video_url,
       video_timestamp = video_timestamp,
       video_length = spluck(video_data, "video", "duration"),
-      video_title = spluck(video_data, "desc"),
-      video_locationcreated = spluck(video_data, "locationCreated"),
+      video_title = spluck_chr(video_data, "desc"),
+      video_locationcreated = spluck_chr(video_data, "locationCreated"),
       video_diggcount = spluck(video_data, "stats", "diggCount"),
       video_sharecount = spluck(video_data, "stats", "shareCount"),
       video_commentcount = spluck(video_data, "stats", "commentCount"),
       video_playcount = spluck(video_data, "stats", "playCount"),
-      author_id = spluck(video_data, "author", "id"),
-      author_secuid = spluck(video_data, "author", "secUid"),
-      author_username = spluck(video_data, "author", "uniqueId"),
-      author_nickname = spluck(video_data, "author", "nickname"),
-      author_bio = spluck(video_data, "author", "signature"),
-      download_url = spluck(video_data, "video", "downloadAddr"),
+      author_id = spluck_chr(video_data, "author", "id"),
+      author_secuid = spluck_chr(video_data, "author", "secUid"),
+      author_username = spluck_chr(video_data, "author", "uniqueId"),
+      author_nickname = spluck_chr(video_data, "author", "nickname"),
+      author_bio = spluck_chr(video_data, "author", "signature"),
+      download_url = spluck_chr(video_data, "video", "downloadAddr"),
       html_status = html_status,
       music = list(spluck(video_data, "music")),
       challenges = list(spluck(video_data, "challenges")),
@@ -143,7 +143,7 @@ parse_item <- function(
       )
     )
 
-    play_url <- spluck(video_data, "video", "playAddr")
+    play_url <- spluck_chr(video_data, "video", "playAddr")
     if (is.na(out$download_url) || out$download_url == "") {
       out$download_url <- play_url
     } else if (!is.na(play_url) && play_url != "" && play_url != out$download_url) {
