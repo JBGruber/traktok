@@ -54,6 +54,35 @@
   whose age is not verified) is the likely reason. URLs are now
   collected while scrolling rather than only at the end, so videos the
   page drops from view are not lost.
+- [`tt_user_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_user_videos_hidden.md)
+  now opens the profile with the browser’s real user agent (TikTok shows
+  no videos to the outdated one `rvest` sets) and, if you are
+  authenticated, logged in, which mostly avoids captchas. It still works
+  without authentication.
+- [`tt_user_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_user_videos_hidden.md)
+  and
+  [`tt_search_hidden()`](https://jbgruber.github.io/traktok/reference/tt_search_hidden.md)
+  now wait until TikTok has rendered the posts or a captcha before
+  looking for either, and check for captchas after each scroll.
+  Previously, short `scroll` times returned no URLs
+  ([`tt_search_hidden()`](https://jbgruber.github.io/traktok/reference/tt_search_hidden.md)
+  started its timer before the results were shown), and captchas that
+  appeared a moment after the page loaded went unnoticed, so the
+  functions returned empty results without a warning.
+- [`tt_user_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_user_videos_hidden.md)
+  and
+  [`tt_search_hidden()`](https://jbgruber.github.io/traktok/reference/tt_search_hidden.md)
+  no longer stop scrolling after the first scroll when TikTok undoes it
+  (which happens while the page is still settling), and
+  [`tt_user_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_user_videos_hidden.md)
+  stops as soon as all videos TikTok reports for the account are found.
+- text columns of
+  [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
+  results (`video_locationcreated`, `author_id`, `author_bio` etc.) are
+  now always character, also when TikTok leaves the field out.
+  Previously, they could be logical, which made combining results with
+  [`dplyr::bind_rows()`](https://dplyr.tidyverse.org/reference/bind_rows.html)
+  fail in some cases.
 - [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
   (and
   [`tt_videos()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md))
