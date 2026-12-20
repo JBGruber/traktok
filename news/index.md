@@ -45,6 +45,15 @@
   Slideshows whose data comes from the page or the cache now also have
   their music downloaded, as with
   [`tt_slideshow_hidden()`](https://jbgruber.github.io/traktok/reference/tt_slideshow_hidden.md).
+- [`tt_user_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_user_videos_hidden.md)
+  now reads the number of videos TikTok reports for the account from the
+  profile page and shows progress while scrolling as “X/Y videos found”.
+  At the end, it warns when fewer videos were found than reported, and
+  says whether a captcha, the `scroll` time limit or TikTok itself
+  (which often overcounts and hides age-restricted videos from users
+  whose age is not verified) is the likely reason. URLs are now
+  collected while scrolling rather than only at the end, so videos the
+  page drops from view are not lost.
 - [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
   (and
   [`tt_videos()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md))
