@@ -67,6 +67,7 @@ is considerably slower than <a href="tt_videos_hidden.html">tt_videos_hidden</a>
 <span>  save_music <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  overwrite <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  dir <span class="op">=</span> <span class="st">"."</span>,</span>
+<span>  cache_dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  solve_captchas <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  timeout <span class="op">=</span> <span class="fl">30L</span>,</span>
 <span>  sleep_pool <span class="op">=</span> <span class="fl">1</span><span class="op">:</span><span class="fl">10</span>,</span>
@@ -101,6 +102,14 @@ should it be overwritten?</p></dd>
 
 <dt id="arg-dir">dir<a class="anchor" aria-label="anchor" href="#arg-dir"></a></dt>
 <dd><p>directory to save videos files to.</p></dd>
+
+
+<dt id="arg-cache-dir">cache_dir<a class="anchor" aria-label="anchor" href="#arg-cache-dir"></a></dt>
+<dd><p>if set to a path, the data TikTok sends about each post is
+written to disk as one JSON file (<code>&lt;post ID&gt;.json</code>), in the same
+format as <a href="tt_videos_hidden.html">tt_videos_hidden</a> uses for videos, and posts with such a
+file are read from it instead of opened in the browser again (unless
+<code>overwrite = TRUE</code>).</p></dd>
 
 
 <dt id="arg-solve-captchas">solve_captchas<a class="anchor" aria-label="anchor" href="#arg-solve-captchas"></a></dt>
@@ -140,6 +149,8 @@ drawn.</p></dd>
 music as <code>&lt;author&gt;_video_&lt;id&gt;.mp3</code> in <code>dir</code>. The paths are
 returned in the columns <code>video_fn</code> (comma-separated) and
 <code>music_fn</code>. Metadata about the music is in the <code>music</code> column.</p>
+<p>With the same <code>cache_dir</code>, <a href="tt_videos_hidden.html">tt_videos_hidden</a> reads the
+slideshows cached by this function like videos, without a browser.</p>
     </div>
 
     <div class="section level2">

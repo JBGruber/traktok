@@ -22,6 +22,7 @@ tt_slideshow_hidden(
   save_music = TRUE,
   overwrite = FALSE,
   dir = ".",
+  cache_dir = NULL,
   solve_captchas = FALSE,
   timeout = 30L,
   sleep_pool = 1:10,
@@ -53,6 +54,14 @@ tt_slideshow_hidden(
 - dir:
 
   directory to save videos files to.
+
+- cache_dir:
+
+  if set to a path, the data TikTok sends about each post is written to
+  disk as one JSON file (`<post ID>.json`), in the same format as
+  [tt_videos_hidden](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
+  uses for videos, and posts with such a file are read from it instead
+  of opened in the browser again (unless `overwrite = TRUE`).
 
 - solve_captchas:
 
@@ -93,6 +102,11 @@ Images are saved as `<author>_video_<id>_<n>.jpeg` and the music as
 `<author>_video_<id>.mp3` in `dir`. The paths are returned in the
 columns `video_fn` (comma-separated) and `music_fn`. Metadata about the
 music is in the `music` column.
+
+With the same `cache_dir`,
+[tt_videos_hidden](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
+reads the slideshows cached by this function like videos, without a
+browser.
 
 ## Examples
 

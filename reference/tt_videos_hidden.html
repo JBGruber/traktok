@@ -82,9 +82,13 @@ should it be overwritten?</p></dd>
 
 
 <dt id="arg-cache-dir">cache_dir<a class="anchor" aria-label="anchor" href="#arg-cache-dir"></a></dt>
-<dd><p>if set to a path, one RDS file with metadata will be written
-to disk for each video. This is useful if you have many videos and want to
-pick up where you left if something goes wrong.</p></dd>
+<dd><p>if set to a path, the data TikTok sends about each post is
+written to disk as one JSON file (<code>&lt;post ID&gt;.json</code>), and posts with a
+file there are read from it instead of requested again (unless
+<code>overwrite = TRUE</code>). This is useful if you have many videos and want
+to pick up where you left if something goes wrong. The data of slideshows
+collected in the browser (see <code>slideshows</code>) is saved there in the same
+format, so they are only opened in the browser once.</p></dd>
 
 
 <dt id="arg-sleep-pool">sleep_pool<a class="anchor" aria-label="anchor" href="#arg-sleep-pool"></a></dt>

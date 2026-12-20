@@ -43,9 +43,13 @@ tt_videos(...)
 
 - cache_dir:
 
-  if set to a path, one RDS file with metadata will be written to disk
-  for each video. This is useful if you have many videos and want to
-  pick up where you left if something goes wrong.
+  if set to a path, the data TikTok sends about each post is written to
+  disk as one JSON file (`<post ID>.json`), and posts with a file there
+  are read from it instead of requested again (unless
+  `overwrite = TRUE`). This is useful if you have many videos and want
+  to pick up where you left if something goes wrong. The data of
+  slideshows collected in the browser (see `slideshows`) is saved there
+  in the same format, so they are only opened in the browser once.
 
 - sleep_pool:
 

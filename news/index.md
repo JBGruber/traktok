@@ -18,7 +18,12 @@
   which TikTok does not include data in the page source. It opens each
   post in a headless browser (needs the `chromote` package) and captures
   the post data the site requests itself
-  ([\#23](https://github.com/JBGruber/traktok/issues/23)).
+  ([\#23](https://github.com/JBGruber/traktok/issues/23)). With
+  `cache_dir`, it saves that data as `<post ID>.json`, in the same
+  format
+  [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
+  uses for videos, and reads posts from there instead of opening them
+  again.
 - [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
   (and
   [`tt_videos()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md))
@@ -29,6 +34,17 @@
   (`"ask"`, the default in interactive sessions), does so directly
   (`TRUE`) or leaves their rows empty with a warning (`FALSE`).
   Slideshow rows are marked with `is_slides = TRUE` either way.
+- [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
+  (and
+  [`tt_videos()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md))
+  now pass `cache_dir` on to
+  [`tt_slideshow_hidden()`](https://jbgruber.github.io/traktok/reference/tt_slideshow_hidden.md),
+  so slideshows are cached like videos and read from the cache without a
+  browser in later runs (previously only their page was cached, which
+  has no data, so they were opened in the browser on every run).
+  Slideshows whose data comes from the page or the cache now also have
+  their music downloaded, as with
+  [`tt_slideshow_hidden()`](https://jbgruber.github.io/traktok/reference/tt_slideshow_hidden.md).
 - [`tt_videos_hidden()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md)
   (and
   [`tt_videos()`](https://jbgruber.github.io/traktok/reference/tt_videos_hidden.md))
