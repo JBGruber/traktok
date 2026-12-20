@@ -167,6 +167,137 @@ test_that("slideshows argument", {
   expect_equal(res$author_username, c("user", NA, "user"))
 })
 
+# how get_slideshow stores the item/detail response
+wrap_detail <- function(body) {
+  paste0('{"__DEFAULT_SCOPE__":{"webapp.video-detail":', body, "}}")
+}
+# item/detail response for a post that does not exist
+not_available <- '{"extra":{},"log_pb":{},"statusCode":10204,"status_code":10204,"status_msg":""}'
+
+test_that("slideshow data is parsed like a video page", {
+  url <- "https://www.tiktok.com/@user/photo/1"
+  json <- structure(wrap_detail(item_detail), url_full = url, html_status = 200L)
+  df <- parse_video(json, video_id = "1")
+  expect_true(df$is_slides)
+  expect_equal(df$download_url, "https://a/1.jpeg, https://a/2.jpeg")
+  expect_equal(df$author_username, "user")
+  expect_equal(df$video_status_code, 0L)
+
+  json <- structure(wrap_detail(not_available), url_full = url, html_status = 200L)
+  expect_no_warning(df <- parse_video(json, video_id = "1"))
+  expect_true(df$is_slides)
+  expect_true(is.na(df$download_url))
+  expect_equal(df$video_status_code, 10204L)
+  expect_equal(df$video_status, "")
+
+  expect_true(has_post_detail(wrap_detail(item_detail)))
+  expect_true(has_post_detail(wrap_detail(not_available)))
+  # the page of a slideshow
+  expect_false(has_post_detail('{"__DEFAULT_SCOPE__":{"webapp.app-context":{}}}'))
+  expect_false(has_post_detail(
+    '{"__DEFAULT_SCOPE__":{"webapp.video-detail":{"statusCode":"404","statusMsg":"html_error"}}}'
+  ))
+  expect_false(has_post_detail('{"__DEFAULT_SCOPE__":'))
+})
+
+test_that("save_slides", {
+  local_mocked_bindings(download_files = function(urls, fns, ...) fns)
+  json <- structure(
+    wrap_detail(item_detail),
+    url_full = "https://www.tiktok.com/@user/photo/1",
+    html_status = 200L
+  )
+  df <- save_slides(
+    parse_video(json, video_id = "1"),
+    dir = "d",
+    save_images = TRUE,
+    save_music = TRUE,
+    overwrite = FALSE
+  )
+  expect_equal(df$video_fn, "d/user_video_1_1.jpeg, d/user_video_1_2.jpeg")
+  expect_equal(df$music_fn, "d/user_video_1.mp3")
+})
+
+test_that("slideshows are read from the cache", {
+  cache_dir <- tempfile()
+  dir.create(cache_dir)
+  on.exit(unlink(cache_dir, recursive = TRUE), add = TRUE)
+  writeLines(wrap_detail(item_detail), file.path(cache_dir, "1.json"))
+  writeLines(wrap_detail(not_available), file.path(cache_dir, "2.json"))
+  # the page of a slideshow, as tt_videos_hidden caches it
+  writeLines(
+    '{"__DEFAULT_SCOPE__":{"webapp.app-context":{}}}',
+    file.path(cache_dir, "3.json")
+  )
+  urls <- paste0("https://www.tiktok.com/@user/photo/", 1:3)
+
+  local_mocked_bindings(
+    auth_check = function(...) TRUE,
+    slideshow_session = function(...) stop("browser started")
+  )
+  local_mocked_bindings(
+    get_cookies = function(...) "a=1",
+    .package = "cookiemonster"
+  )
+
+  # tt_slideshow_hidden
+  expect_warning(
+    df <- tt_slideshow_hidden(
+      urls[1:2],
+      save_images = FALSE,
+      save_music = FALSE,
+      cache_dir = cache_dir,
+      verbose = FALSE
+    ),
+    "No data found for slideshow 2"
+  )
+  expect_equal(df$author_username, c("user", NA))
+  expect_equal(df$video_status_code, c(0L, 10204L))
+  expect_equal(df$is_slides, c(TRUE, TRUE))
+  expect_error(
+    tt_slideshow_hidden(urls[3], cache_dir = cache_dir, verbose = FALSE),
+    "browser started"
+  )
+  expect_error(
+    tt_slideshow_hidden(
+      urls[1],
+      overwrite = TRUE,
+      cache_dir = cache_dir,
+      verbose = FALSE
+    ),
+    "browser started"
+  )
+
+  # tt_videos_hidden does not open cached slideshows in the browser
+  local_mocked_bindings(
+    tt_slideshow_hidden = function(slideshow_urls, ...) {
+      stop("browser started for ", toString(slideshow_urls))
+    }
+  )
+  df <- tt_videos_hidden(
+    urls[1:2],
+    save_video = FALSE,
+    cache_dir = cache_dir,
+    slideshows = TRUE,
+    verbose = FALSE
+  )
+  expect_equal(df$video_id, c("1", "2"))
+  expect_equal(df$author_username, c("user", NA))
+  expect_equal(df$download_url[1], "https://a/1.jpeg, https://a/2.jpeg")
+  expect_equal(df$video_status_code, c(0L, 10204L))
+  # but those of which only the page is cached
+  expect_error(
+    tt_videos_hidden(
+      urls[3],
+      save_video = FALSE,
+      cache_dir = cache_dir,
+      slideshows = TRUE,
+      verbose = FALSE
+    ),
+    "browser started for https://www.tiktok.com/@user/photo/3"
+  )
+})
+
 test_that("get slideshow", {
   skip_if(
     !isTRUE(auth_check(
@@ -194,9 +325,11 @@ test_that("get slideshow", {
     add = TRUE,
     after = FALSE
   )
+  url <- "https://www.tiktok.com/@chriskuvacyt/photo/7560013468020034848"
   df <- tt_slideshow_hidden(
-    "https://www.tiktok.com/@chriskuvacyt/photo/7560013468020034848",
+    url,
     dir = tempdir(),
+    cache_dir = tempdir(),
     verbose = FALSE
   )
   expect_equal(nrow(df), 1L)
@@ -208,4 +341,29 @@ test_that("get slideshow", {
   expect_true(all(file.exists(images)))
   expect_true(file.exists(df$music_fn))
   expect_gt(file.size(df$music_fn), 1000)
+  expect_true(file.exists(file.path(tempdir(), "7560013468020034848.json")))
+
+  # both functions read the cache without opening the browser again
+  local_mocked_bindings(
+    slideshow_session = function(...) stop("browser started")
+  )
+  df2 <- tt_slideshow_hidden(
+    url,
+    dir = tempdir(),
+    cache_dir = tempdir(),
+    verbose = FALSE
+  )
+  expect_equal(df2$video_fn, df$video_fn)
+  expect_equal(df2$music_fn, df$music_fn)
+  df3 <- tt_videos_hidden(
+    url,
+    dir = tempdir(),
+    cache_dir = tempdir(),
+    slideshows = TRUE,
+    verbose = FALSE
+  )
+  expect_true(df3$is_slides)
+  expect_equal(df3$author_username, "chriskuvacyt")
+  expect_equal(df3$video_fn, df$video_fn)
+  expect_equal(df3$music_fn, df$music_fn)
 })

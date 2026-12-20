@@ -10,6 +10,7 @@ tt_slideshow_hidden(
   save_music = TRUE,
   overwrite = FALSE,
   dir = ".",
+  cache_dir = NULL,
   solve_captchas = FALSE,
   timeout = 30L,
   sleep_pool = 1:10,
@@ -31,6 +32,12 @@ posts).}
 should it be overwritten?}
 
 \item{dir}{directory to save videos files to.}
+
+\item{cache_dir}{if set to a path, the data TikTok sends about each post is
+written to disk as one JSON file (\code{<post ID>.json}), in the same
+format as \link{tt_videos_hidden} uses for videos, and posts with such a
+file are read from it instead of opened in the browser again (unless
+\code{overwrite = TRUE}).}
 
 \item{solve_captchas}{open browser to solve appearing captchas manually.}
 
@@ -66,6 +73,9 @@ Images are saved as \code{<author>_video_<id>_<n>.jpeg} and the
 music as \code{<author>_video_<id>.mp3} in \code{dir}. The paths are
 returned in the columns \code{video_fn} (comma-separated) and
 \code{music_fn}. Metadata about the music is in the \code{music} column.
+
+With the same \code{cache_dir}, \link{tt_videos_hidden} reads the
+slideshows cached by this function like videos, without a browser.
 }
 \examples{
 \dontrun{

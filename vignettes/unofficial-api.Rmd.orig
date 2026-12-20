@@ -119,6 +119,7 @@ Note that the video files are downloaded into the `dir` directory (your working 
 TikTok does not include data for slideshows (photo posts) in the page source `tt_videos` relies on.
 To collect these, the post has to be opened in a (headless) browser, which needs the `chromote` package and is slower.
 `tt_videos` recognises slideshows among your URLs and, once it has collected everything else, asks whether you want to get them this way (set `slideshows = TRUE` or `FALSE` to skip the question).
+With a `cache_dir`, their data is saved there just like that of videos, so each slideshow is only opened in the browser once.
 You can also collect slideshows directly, which downloads the images and the music of each post:
 
 ```{r eval=FALSE}

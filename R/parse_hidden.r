@@ -60,31 +60,23 @@ parse_video <- function(json_string, video_id) {
     ))
   }
 
-  video_data <- purrr::pluck(
-    tt_data,
-    "__DEFAULT_SCOPE__",
-    "webapp.video-detail",
-    "itemInfo",
-    "itemStruct"
-  )
+  # for slideshows, the response of the item/detail endpoint in the same place
+  # (see get_slideshow)
+  detail <- purrr::pluck(tt_data, "__DEFAULT_SCOPE__", "webapp.video-detail")
+  video_data <- purrr::pluck(detail, "itemInfo", "itemStruct")
 
   out <- parse_item(
     video_data = video_data,
     video_id = video_id,
     video_url = video_url,
     html_status = html_status,
-    video_status = spluck(
-      tt_data,
-      "__DEFAULT_SCOPE__",
-      "webapp.video-detail",
-      "statusMsg"
+    # the item/detail endpoint calls it status_msg
+    video_status = purrr::pluck(
+      detail,
+      "statusMsg",
+      .default = spluck(detail, "status_msg")
     ),
-    video_status_code = spluck(
-      tt_data,
-      "__DEFAULT_SCOPE__",
-      "webapp.video-detail",
-      "statusCode"
-    )
+    video_status_code = spluck(detail, "statusCode")
   )
   if (is.null(video_data)) {
     if (isTRUE(grepl("/photo/", video_url, fixed = TRUE))) {

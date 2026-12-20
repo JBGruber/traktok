@@ -8,9 +8,13 @@
 #' @param overwrite logical. If save_video=TRUE and the file already exists,
 #'   should it be overwritten?
 #' @param dir directory to save videos files to.
-#' @param cache_dir if set to a path, one RDS file with metadata will be written
-#'   to disk for each video. This is useful if you have many videos and want to
-#'   pick up where you left if something goes wrong.
+#' @param cache_dir if set to a path, the data TikTok sends about each post is
+#'   written to disk as one JSON file (\code{<post ID>.json}), and posts with a
+#'   file there are read from it instead of requested again (unless
+#'   \code{overwrite = TRUE}). This is useful if you have many videos and want
+#'   to pick up where you left if something goes wrong. The data of slideshows
+#'   collected in the browser (see \code{slideshows}) is saved there in the same
+#'   format, so they are only opened in the browser once.
 #' @param sleep_pool a vector of numbers from which a waiting period is randomly
 #'   drawn.
 #' @param max_tries how often to retry if a request fails.
@@ -152,30 +156,15 @@ tt_videos_hidden <- function(
             )
           }
           video_dat$video_fn <- video_fn
-        } else {
-          # for slides
-          download_urls <- strsplit(
-            video_dat$download_url,
-            ", ",
-            fixed = TRUE
-          ) |>
-            unlist()
-          video_fns <- file.path(
-            dir,
-            paste0(
-              video_dat$author_username,
-              "_video_",
-              video_dat$video_id,
-              "_",
-              seq_along(download_urls),
-              ".jpeg"
-            )
-          )
-          video_dat$video_fn <- toString(download_files(
-            download_urls,
-            video_fns,
+        } else if (!is.na(video_dat$download_url)) {
+          # slideshows with data (in the page or cached by tt_slideshow_hidden)
+          video_dat <- save_slides(
+            video_dat,
+            dir = dir,
+            save_images = TRUE,
+            save_music = TRUE,
             overwrite = overwrite
-          ))
+          )
         }
       }
     }
@@ -189,8 +178,14 @@ tt_videos_hidden <- function(
     return(video_dat)
   }))
 
-  # slideshows without data need the browser
-  slides <- which(out$is_slides %in% TRUE & is.na(out$download_url))
+  # the page of a slideshow has neither its data nor a status, so these need the
+  # browser. Slideshows with a status are cached by tt_slideshow_hidden or not
+  # available, and opening them again would not change that
+  slides <- which(
+    out$is_slides %in% TRUE &
+      is.na(out$download_url) &
+      (is.na(out$video_status_code) | out$video_status %in% "html_error")
+  )
   if (length(slides) > 0L) {
     out <- add_slideshows(
       out = out,
@@ -199,6 +194,7 @@ tt_videos_hidden <- function(
       save_video = save_video,
       overwrite = overwrite,
       dir = dir,
+      cache_dir = cache_dir,
       sleep_pool = sleep_pool,
       verbose = verbose
     )
@@ -224,6 +220,11 @@ tt_videos_hidden <- function(
 #' @param save_images logical. Should the images be downloaded.
 #' @param save_music logical. Should the music of the slideshows be downloaded
 #'   (as mp3).
+#' @param cache_dir if set to a path, the data TikTok sends about each post is
+#'   written to disk as one JSON file (\code{<post ID>.json}), in the same
+#'   format as \link{tt_videos_hidden} uses for videos, and posts with such a
+#'   file are read from it instead of opened in the browser again (unless
+#'   \code{overwrite = TRUE}).
 #' @param solve_captchas open browser to solve appearing captchas manually.
 #' @param timeout maximum time (in seconds) to wait for a post to load.
 #' @param headless should the browser window stay hidden?
@@ -233,6 +234,9 @@ tt_videos_hidden <- function(
 #'   music as \code{<author>_video_<id>.mp3} in \code{dir}. The paths are
 #'   returned in the columns \code{video_fn} (comma-separated) and
 #'   \code{music_fn}. Metadata about the music is in the \code{music} column.
+#'
+#' @details With the same \code{cache_dir}, \link{tt_videos_hidden} reads the
+#'   slideshows cached by this function like videos, without a browser.
 #'
 #' @return a data.frame with the same columns as \link{tt_videos_hidden}.
 #' @export
@@ -249,6 +253,7 @@ tt_slideshow_hidden <- function(
   save_music = TRUE,
   overwrite = FALSE,
   dir = ".",
+  cache_dir = NULL,
   solve_captchas = FALSE,
   timeout = 30L,
   sleep_pool = 1:10,
@@ -256,7 +261,6 @@ tt_slideshow_hidden <- function(
   verbose = interactive(),
   headless = TRUE
 ) {
-  check_live_setup(needs_auth = FALSE)
   slideshow_urls <- unique(slideshow_urls)
   n_urls <- length(slideshow_urls)
   slideshow_urls <- id2url(slideshow_urls)
@@ -269,15 +273,142 @@ tt_slideshow_hidden <- function(
   }
   auth_check(research = FALSE, hidden = TRUE, silent = TRUE, fail = TRUE)
   check_dir(dir, "dir")
+  check_dir(cache_dir, "cache_dir")
 
+  # the browser is only started for the first post that is not in the cache
+  sess <- NULL
+  state <- new.env()
+  on.exit(
+    if (!is.null(sess)) try(sess$session$close(), silent = TRUE),
+    add = TRUE
+  )
+
+  dplyr::bind_rows(purrr::map(slideshow_urls, function(u) {
+    video_id <- extract_regex(
+      u,
+      "(?<=/video/)(.+?)(?=\\?|$)|(?<=/photo/)(.+?)(?=\\?|$)|(?<=https://vm.tiktok.com/).+?(?=/|$)"
+    )
+    i <- which(u == slideshow_urls)
+    done_msg <- ""
+    if (verbose) {
+      cli::cli_progress_step(
+        "Getting slideshow {video_id}",
+        msg_done = "Got slideshow {video_id} ({i}/{n_urls}). {done_msg}"
+      )
+    }
+
+    json <- NULL
+    json_fn <- ""
+    if (!is.null(cache_dir)) {
+      json_fn <- file.path(cache_dir, paste0(video_id, ".json"))
+    }
+    if (!overwrite && file.exists(json_fn)) {
+      json <- readChar(json_fn, nchars = file.size(json_fn), useBytes = TRUE)
+      attr(json, "url_full") <- u
+      attr(json, "html_status") <- 200L
+      # tt_videos_hidden caches the page, which has no data for slideshows
+      if (!has_post_detail(json)) {
+        json <- NULL
+      }
+    }
+    from_cache <- !is.null(json)
+
+    if (!from_cache) {
+      if (is.null(sess)) {
+        sess <<- slideshow_session(state, headless = headless)
+      }
+      rm(list = ls(state), envir = state)
+      json <- get_slideshow(
+        sess = sess,
+        url = u,
+        state = state,
+        timeout = timeout,
+        solve_captchas = solve_captchas
+      )
+      if (!is.null(state$url)) {
+        # resolved URL, e.g., for short links
+        u <- state$url
+        id <- extract_regex(
+          u,
+          "(?<=/video/)(.+?)(?=\\?|$)|(?<=/photo/)(.+?)(?=\\?|$)"
+        )
+        if (length(id) == 1L) {
+          video_id <- id
+        }
+      }
+      if (!is.null(json)) {
+        attr(json, "url_full") <- u
+        attr(json, "html_status") <- if (is.null(state$html_status)) {
+          NA
+        } else {
+          state$html_status
+        }
+        if (!is.null(cache_dir)) writeLines(json, json_fn, useBytes = TRUE)
+      }
+    }
+
+    if (!is.null(json)) {
+      video_dat <- parse_video(json, video_id)
+    } else {
+      video_dat <- parse_item(
+        video_data = NULL,
+        video_id = video_id,
+        video_url = u,
+        html_status = if (is.null(state$html_status)) NA else state$html_status
+      )
+      # fall back to the rendered page for at least the image links
+      image_urls <- rvest::html_elements(sess, ".swiper-slide img") |>
+        rvest::html_attr("src") |>
+        unique()
+      if (length(image_urls) > 0L) {
+        video_dat$download_url <- toString(image_urls)
+        done_msg <- "Only images found."
+      }
+    }
+    video_dat$is_slides <- TRUE
+
+    if (is.na(video_dat$download_url)) {
+      cli::cli_warn("No data found for slideshow {video_id}")
+    } else {
+      video_dat <- save_slides(
+        video_dat,
+        dir = dir,
+        save_images = save_images,
+        save_music = save_music,
+        overwrite = overwrite
+      )
+      if (save_images) {
+        n_images <- if (is.na(video_dat$video_fn)) {
+          0L
+        } else {
+          length(strsplit(video_dat$video_fn, ", ", fixed = TRUE)[[1]])
+        }
+        done_msg <- paste(
+          n_images,
+          if (n_images == 1L) "image" else "images",
+          "saved."
+        )
+      }
+    }
+
+    if (i != n_urls && !from_cache) {
+      wait(sleep_pool, verbose)
+    }
+    return(video_dat)
+  }))
+}
+
+
+# starts the browser for tt_slideshow_hidden. The page requests the post data
+# from the item/detail endpoint (which can only be called with tokens the site
+# generates): `state` records that response for get_slideshow
+#' @noRd
+slideshow_session <- function(state, headless) {
+  check_live_setup(needs_auth = FALSE)
   sess <- live_session(cookies = live_cookies())
-  on.exit(try(sess$session$close(), silent = TRUE), add = TRUE)
   if (!headless) {
     sess$view()
   }
-  # the page requests the post data from the item/detail endpoint (which can
-  # only be called with tokens the site generates). Watch for that response
-  state <- new.env()
   sess$session$Network$enable()
   sess$session$Network$responseReceived(callback = function(msg) {
     # first document after navigating is the page itself (later ones iframes)
@@ -295,111 +426,16 @@ tt_slideshow_hidden <- function(
   })
   # reset captcha warning
   the$captcha <- NULL
-
-  dplyr::bind_rows(purrr::map(slideshow_urls, function(u) {
-    video_id <- extract_regex(
-      u,
-      "(?<=/video/)(.+?)(?=\\?|$)|(?<=/photo/)(.+?)(?=\\?|$)|(?<=https://vm.tiktok.com/).+?(?=/|$)"
-    )
-    i <- which(u == slideshow_urls)
-    done_msg <- ""
-    if (verbose) {
-      cli::cli_progress_step(
-        "Getting slideshow {video_id}",
-        msg_done = "Got slideshow {video_id} ({i}/{n_urls}). {done_msg}"
-      )
-    }
-
-    rm(list = ls(state), envir = state)
-    item <- get_slideshow(
-      sess = sess,
-      url = u,
-      state = state,
-      timeout = timeout,
-      solve_captchas = solve_captchas
-    )
-    video_data <- purrr::pluck(item, "itemInfo", "itemStruct")
-    if (!is.null(state$url)) {
-      # resolved URL, e.g., for short links
-      u <- state$url
-      id <- extract_regex(
-        u,
-        "(?<=/video/)(.+?)(?=\\?|$)|(?<=/photo/)(.+?)(?=\\?|$)"
-      )
-      if (length(id) == 1L) {
-        video_id <- id
-      }
-    }
-
-    video_dat <- parse_item(
-      video_data = video_data,
-      video_id = video_id,
-      video_url = u,
-      html_status = if (is.null(state$html_status)) NA else state$html_status,
-      video_status = spluck(item, "statusMsg"),
-      video_status_code = spluck(item, "statusCode")
-    )
-    video_dat$is_slides <- TRUE
-
-    if (is.null(video_data)) {
-      # fall back to the rendered page for at least the image links
-      image_urls <- rvest::html_elements(sess, ".swiper-slide img") |>
-        rvest::html_attr("src") |>
-        unique()
-      if (length(image_urls) > 0L) {
-        video_dat$download_url <- toString(image_urls)
-        done_msg <- "Only images found."
-      } else {
-        cli::cli_warn("No data found for slideshow {video_id}")
-      }
-    }
-
-    if (!is.na(video_dat$download_url)) {
-      author <- video_dat$author_username
-      if (is.na(author)) {
-        author <- "unknown"
-      }
-      fn_stem <- file.path(dir, paste0(author, "_video_", video_dat$video_id))
-      if (save_images) {
-        image_urls <- strsplit(video_dat$download_url, ", ", fixed = TRUE) |>
-          unlist()
-        image_fns <- download_files(
-          image_urls,
-          paste0(fn_stem, "_", seq_along(image_urls), ".jpeg"),
-          overwrite = overwrite
-        )
-        video_dat$video_fn <- if (length(image_fns) > 0L) {
-          toString(image_fns)
-        } else {
-          NA_character_
-        }
-        done_msg <- paste(
-          length(image_fns),
-          if (length(image_fns) == 1L) "image" else "images",
-          "saved."
-        )
-      }
-      music_url <- spluck(video_data, "music", "playUrl")
-      if (save_music && is.character(music_url) && isTRUE(nzchar(music_url))) {
-        music_fn <- download_files(
-          music_url,
-          paste0(fn_stem, ".mp3"),
-          overwrite = overwrite
-        )
-        video_dat$music_fn <- if (length(music_fn)) music_fn else NA_character_
-      }
-    }
-
-    if (i != n_urls) {
-      wait(sleep_pool, verbose)
-    }
-    return(video_dat)
-  }))
+  return(sess)
 }
 
 
 # navigates the session to a slideshow and waits until the site has loaded the
-# post data. Returns the parsed item/detail response (or NULL)
+# post data. Returns the item/detail response as a JSON string (or NULL), in
+# the structure of the data in the page of a video: {"__DEFAULT_SCOPE__":
+# {"webapp.video-detail": <response>}}. The response has the same fields
+# (statusCode, itemInfo etc.), so slideshows are cached and parsed (by
+# parse_video) like videos
 #' @noRd
 get_slideshow <- function(sess, url, state, timeout, solve_captchas) {
   loaded <- sess$session$Page$loadEventFired(wait_ = FALSE, timeout_ = timeout)
@@ -416,14 +452,66 @@ get_slideshow <- function(sess, url, state, timeout, solve_captchas) {
         requestId = state$request_id
       )$body
       # TikTok answers with an empty body when it refuses the request
-      if (nzchar(body)) {
-        return(jsonlite::fromJSON(body))
+      if (nzchar(body) && jsonlite::validate(body)) {
+        return(paste0('{"__DEFAULT_SCOPE__":{"webapp.video-detail":', body, "}}"))
       }
       state$finished <- FALSE
     }
     Sys.sleep(0.5)
   }
   return(NULL)
+}
+
+
+# whether a cached JSON has TikTok's answer about the post: its data, or the
+# status of a post that is not available. The pages of slideshows have neither
+#' @noRd
+has_post_detail <- function(json) {
+  detail <- try(
+    purrr::pluck(
+      jsonlite::fromJSON(json),
+      "__DEFAULT_SCOPE__",
+      "webapp.video-detail"
+    ),
+    silent = TRUE
+  )
+  is.list(detail) && !identical(detail$statusMsg, "html_error")
+}
+
+
+# downloads the images (and music) of a slideshow and adds their paths to its
+# row (video_fn and music_fn)
+#' @noRd
+save_slides <- function(video_dat, dir, save_images, save_music, overwrite) {
+  author <- video_dat$author_username
+  if (is.na(author)) {
+    author <- "unknown"
+  }
+  fn_stem <- file.path(dir, paste0(author, "_video_", video_dat$video_id))
+  if (save_images) {
+    image_urls <- strsplit(video_dat$download_url, ", ", fixed = TRUE) |>
+      unlist()
+    image_fns <- download_files(
+      image_urls,
+      paste0(fn_stem, "_", seq_along(image_urls), ".jpeg"),
+      overwrite = overwrite
+    )
+    video_dat$video_fn <- if (length(image_fns) > 0L) {
+      toString(image_fns)
+    } else {
+      NA_character_
+    }
+  }
+  music_url <- spluck(video_dat$music[[1]], "playUrl")
+  if (save_music && is.character(music_url) && isTRUE(nzchar(music_url))) {
+    music_fn <- download_files(
+      music_url,
+      paste0(fn_stem, ".mp3"),
+      overwrite = overwrite
+    )
+    video_dat$music_fn <- if (length(music_fn)) music_fn else NA_character_
+  }
+  return(video_dat)
 }
 
 
@@ -438,7 +526,8 @@ add_slideshows <- function(
   overwrite,
   dir,
   sleep_pool,
-  verbose
+  verbose,
+  cache_dir = NULL
 ) {
   n <- length(idx)
   if (identical(slideshows, "ask")) {
@@ -482,6 +571,7 @@ add_slideshows <- function(
     save_music = save_video,
     overwrite = overwrite,
     dir = dir,
+    cache_dir = cache_dir,
     sleep_pool = sleep_pool,
     verbose = verbose
   )
